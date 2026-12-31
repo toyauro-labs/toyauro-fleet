@@ -126,7 +126,7 @@ func parseNodes(data []byte) ([]Node, error) {
 		n := Node{Name: *raw.Name, Server: "default"}
 		seen[n.Name] = true
 		if raw.Host != nil {
-			if *raw.Host == "" || strings.HasPrefix(*raw.Host, "-") {
+			if *raw.Host == "" || !validHost(*raw.Host) {
 				return nil, errors.New("node host must be an SSH alias or null for local")
 			}
 			n.Host = *raw.Host
@@ -144,6 +144,9 @@ func parseNodes(data []byte) ([]Node, error) {
 			return nil, errors.New("invalid tmux server name for node " + n.Name)
 		}
 		if raw.ReturnHost != nil {
+			if *raw.ReturnHost != "" && !validHost(*raw.ReturnHost) {
+				return nil, errors.New("invalid return_host for node " + n.Name)
+			}
 			n.ReturnHost = *raw.ReturnHost
 		}
 		nodes = append(nodes, n)
@@ -151,7 +154,21 @@ func parseNodes(data []byte) ([]Node, error) {
 	return nodes, nil
 }
 
-const paneFormat = "#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_id}\t#{pane_current_command}\t#{@pane_name}\t#{@agent_adon_state}\t#{pane_in_mode}\t#{@agent_adon_connected}"
+// paneField replaces control characters that would break tab/newline framing.
+// tmux options such as @pane_name may contain them verbatim.
+func paneField(name string) string {
+	v := "#{" + name + "}"
+	for _, c := range []string{"\r", "\n", "\t"} {
+		v = "#{s/" + c + "/ /g:" + v + "}"
+	}
+	return v
+}
+
+var paneFormat = strings.Join([]string{
+	paneField("session_name"), paneField("window_index"), paneField("pane_index"),
+	paneField("pane_id"), paneField("pane_current_command"), paneField("@pane_name"),
+	paneField("@agent_adon_state"), paneField("pane_in_mode"), paneField("@agent_adon_connected"),
+}, "\t")
 
 // ListPanes reads all panes on a server with their names and reported state.
 func ListPanes(t Target) ([]Pane, error) {

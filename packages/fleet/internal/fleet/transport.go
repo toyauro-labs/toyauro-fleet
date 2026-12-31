@@ -44,7 +44,9 @@ func (t Target) HostLabel() string {
 }
 
 // ValidServer reports whether name is usable as a tmux -L socket name.
-func ValidServer(name string) bool { return serverRe.MatchString(name) }
+func ValidServer(name string) bool {
+	return name != "." && name != ".." && serverRe.MatchString(name)
+}
 
 // quote makes s one word for a POSIX shell.
 func quote(s string) string {
