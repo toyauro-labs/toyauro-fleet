@@ -19,11 +19,18 @@ import (
 
 var destRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(@[A-Za-z0-9_][A-Za-z0-9_.-]*)?$`)
 
+func validHost(host string) bool { return destRe.MatchString(host) }
+
 // ParseDest splits an SSH destination, [user@]host[:port], for a node.
 func ParseDest(dest string) (host string, port int, err error) {
 	host = dest
 	if h, p, found := strings.Cut(dest, ":"); found {
 		host = h
+		for _, c := range p {
+			if c < '0' || c > '9' {
+				return "", 0, fmt.Errorf("invalid port in %q", dest)
+			}
+		}
 		port, err = strconv.Atoi(p)
 		if err != nil || port < 1 || port > 65535 {
 			return "", 0, fmt.Errorf("invalid port in %q", dest)
@@ -124,14 +131,21 @@ func ProbeTarget(host string, port int) (Probe, error) {
 func parseProbe(out string) Probe {
 	var p Probe
 	for _, line := range strings.Split(out, "\n") {
-		key, value, _ := strings.Cut(line, "=")
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
 		switch key {
 		case "os":
-			p.OS = value
+			if value != "" {
+				p.OS = value
+			}
 		case "tmux":
-			p.HasTmux = true
+			if value != "" {
+				p.HasTmux = true
+			}
 		case "stray":
-			if p.StrayTmux == "" {
+			if value != "" && p.StrayTmux == "" {
 				p.StrayTmux = value
 			}
 		case "server":
@@ -263,7 +277,7 @@ func parsePeers(data []byte) ([]Peer, error) {
 	}
 	peers := make([]Peer, 0, len(status.Peer))
 	for _, p := range status.Peer {
-		if len(p.TailscaleIPs) == 0 {
+		if len(p.TailscaleIPs) == 0 || strings.TrimSpace(p.TailscaleIPs[0]) == "" {
 			continue
 		}
 		// The DNS name is unique on a tailnet; the host name need not be.
@@ -280,7 +294,10 @@ func parsePeers(data []byte) ([]Peer, error) {
 			}
 			return 1
 		}
-		return strings.Compare(a.Name, b.Name)
+		if c := strings.Compare(a.Name, b.Name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.IP, b.IP)
 	})
 	return peers, nil
 }

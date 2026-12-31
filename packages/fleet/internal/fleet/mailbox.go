@@ -80,7 +80,7 @@ func checkID(id string) error {
 // as seen from the recipient's device, or "." for that same device.
 func ParseAddress(addr string) (host, server, pane string, err error) {
 	parts := strings.Split(addr, "/")
-	if len(parts) != 3 || parts[0] == "" || !ValidServer(parts[1]) {
+	if len(parts) != 3 || !(parts[0] == "." || validHost(parts[0])) || !ValidServer(parts[1]) {
 		return "", "", "", errors.New("address must be HOST/SERVER/%PANE (HOST is an SSH alias reachable by the peer)")
 	}
 	if err := CheckPane(parts[2]); err != nil {
@@ -175,7 +175,7 @@ func decode(id, data string) (Message, error) {
 	if err := json.Unmarshal([]byte(data), &m); err != nil {
 		return m, errors.New("message buffer is not valid JSON")
 	}
-	if m.ID != id || m.Version != messageVersion {
+	if checkID(m.ID) != nil || m.ID != id || m.Version != messageVersion {
 		return m, errors.New("invalid fleet message")
 	}
 	return m, nil
@@ -208,7 +208,8 @@ func Messages(t Target) ([]Message, error) {
 
 func messagesScript(t Target) string {
 	tmux := shellJoin(t.tmux())
-	return "for b in $(" + tmux + " list-buffers -F '#{buffer_name}' | grep -E '^" + Prefix + "[0-9a-f]{32}$'); do " +
+	return "buffers=$(" + tmux + " list-buffers -F '#{buffer_name}') || exit 1; " +
+		"for b in $(printf '%s\\n' \"$buffers\" | grep -E '^" + Prefix + "[0-9a-f]{32}$'); do " +
 		"printf '%s\\t' \"$b\"; " + tmux + " show-buffer -b \"$b\"; echo; done"
 }
 
@@ -294,7 +295,7 @@ func Reply(t Target, pane, id, from, body string) (Receipt, error) {
 // device holding the mailbox, which is not this machine under --host.
 func replyTarget(t Target, host, server string) Target {
 	if host == "." {
-		host = t.Host
+		return Target{Host: t.Host, Server: server, Port: t.Port}
 	}
 	return Target{Host: host, Server: server}
 }
